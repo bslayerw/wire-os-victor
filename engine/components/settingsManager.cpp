@@ -43,6 +43,8 @@ namespace Anki
       static const char *kConfigUpdateCloudOnChangeKey = "updateCloudOnChange";
 
       const size_t kMaxTicksToClear = 3;
+
+      CONSOLE_VAR_RANGED(uint32_t, RainbowEyes_StepDelayMs, "VectorMods", 30, 5, 250);
     }
 
     // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -549,7 +551,8 @@ namespace Anki
                         {
                             hue = 0.0f;
                         }
-                        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                        const uint32_t stepDelayMs = RainbowEyes_StepDelayMs;
+                        std::this_thread::sleep_for(std::chrono::milliseconds(stepDelayMs));
 
                         // Check if "RAINBOW_EYES" mode is still active by checking the setting
                         const std::string rainbowEyesStrInTh = "RAINBOW_EYES";
