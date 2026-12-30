@@ -13,14 +13,17 @@
 #include "engine/actions/basicActions.h"
 #include "engine/actions/sayTextAction.h"
 #include "engine/aiComponent/behaviorComponent/behaviorExternalInterface/beiRobotInfo.h"
+#include "engine/audio/engineRobotAudioClient.h"
 #include "engine/components/settingsManager.h"
 #include "engine/faceWorld.h"
+#include "clad/audio/audioParameterTypes.h"
 #include "proto/external_interface/settings.pb.h"
 #include "util/console/consoleInterface.h"
 #include "util/logging/logging.h"
 
 #include <algorithm>
 #include <atomic>
+#include <fstream>
 #include <mutex>
 
 #define LOG_CHANNEL "VectorMods"
@@ -50,6 +53,47 @@ std::atomic<bool> sStopRequested{false};
 
 CONSOLE_VAR(bool, CustomTriggers_AutoFaceGreet, "VectorMods", false);
 CONSOLE_VAR_RANGED(uint32_t, CustomTriggers_FaceGreetCooldownSec, "VectorMods", 300, 15, 3600);
+CONSOLE_VAR_RANGED(uint32_t, Audio_SfxVolumePct, "VectorMods", 100, 0, 100);
+CONSOLE_VAR_RANGED(uint32_t, Audio_ProceduralVolumePct, "VectorMods", 100, 0, 100);
+
+constexpr const char* kVectorModsAudioPrefsPath = "/data/data/com.anki.victor/persistent/vectormods_audio.cfg";
+
+void LoadPersistedAudioPrefs()
+{
+  std::ifstream in(kVectorModsAudioPrefsPath);
+  if (!in.is_open()) {
+    return;
+  }
+  std::string line;
+  while (std::getline(in, line)) {
+    const auto eq = line.find('=');
+    if (eq == std::string::npos) {
+      continue;
+    }
+    const std::string key = line.substr(0, eq);
+    const std::string val = line.substr(eq + 1);
+    try {
+      const unsigned long parsed = std::stoul(val);
+      const uint32_t clamped = static_cast<uint32_t>(std::min<unsigned long>(100UL, parsed));
+      if (key == "sfx_pct") {
+        Audio_SfxVolumePct = clamped;
+      } else if (key == "proc_pct") {
+        Audio_ProceduralVolumePct = clamped;
+      }
+    } catch (...) {
+    }
+  }
+}
+
+void SavePersistedAudioPrefs(uint32_t sfxPct, uint32_t procPct)
+{
+  std::ofstream out(kVectorModsAudioPrefsPath, std::ios::trunc);
+  if (!out.is_open()) {
+    return;
+  }
+  out << "sfx_pct=" << sfxPct << "\n";
+  out << "proc_pct=" << procPct << "\n";
+}
 
 void QueueTrigger(QueuedMode mode, int level, int durationSec, const char* message)
 {
@@ -245,9 +289,54 @@ void BehaviorCustomTriggers::OnBehaviorDeactivated()
   _dVars.partyEndTime_s = -1.0f;
 }
 
+void BehaviorCustomTriggers::SyncCustomAudioVolumes(float currTime_s)
+{
+  if (!_dVars.audioPrefsLoaded) {
+    _dVars.audioPrefsLoaded = true;
+    _dVars.audioInitTime_s = currTime_s;
+    LoadPersistedAudioPrefs();
+  }
+
+  const uint32_t sfxPct = std::min<uint32_t>(100u, Audio_SfxVolumePct);
+  const uint32_t procPct = std::min<uint32_t>(100u, Audio_ProceduralVolumePct);
+  const bool changed = (sfxPct != _dVars.lastAppliedSfxPct) || (procPct != _dVars.lastAppliedProcPct);
+  const bool needStartupReapply = (!_dVars.audioStartupReapplied) &&
+                                  (_dVars.audioInitTime_s >= 0.0f) &&
+                                  ((currTime_s - _dVars.audioInitTime_s) >= 5.0f);
+
+  if (!changed && !needStartupReapply) {
+    return;
+  }
+
+  if (needStartupReapply) {
+    _dVars.audioStartupReapplied = true;
+  }
+
+  const float sfxGain = static_cast<float>(sfxPct) / 100.0f;
+  const float procGain = static_cast<float>(procPct) / 100.0f;
+
+  auto& audio = GetBEI().GetRobotAudioClient();
+  audio.PostParameter(AudioMetaData::GameParameter::ParameterType::Robot_Vic_Volume_Animation, sfxGain);
+  audio.PostParameter(AudioMetaData::GameParameter::ParameterType::Robot_Vic_Volume_Behavior, sfxGain);
+  audio.PostParameter(AudioMetaData::GameParameter::ParameterType::Robot_Vic_Volume_Procedural, procGain);
+
+  if (changed) {
+    const bool hadPrior = (_dVars.lastAppliedSfxPct <= 100u);
+    _dVars.lastAppliedSfxPct = sfxPct;
+    _dVars.lastAppliedProcPct = procPct;
+    if (hadPrior) {
+      SavePersistedAudioPrefs(sfxPct, procPct);
+    }
+    LOG_INFO("BehaviorCustomTriggers.AudioVolumes",
+             "Applied Wwise SFX=%u%% Procedural=%u%%",
+             sfxPct, procPct);
+  }
+}
+
 void BehaviorCustomTriggers::BehaviorUpdate()
 {
   const float currTime_s = BaseStationTimer::getInstance()->GetCurrentTimeInSeconds();
+  SyncCustomAudioVolumes(currTime_s);
 
   if (IsActivated()) {
     if (sStopRequested.exchange(false, std::memory_order_acq_rel)) {

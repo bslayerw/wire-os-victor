@@ -51,9 +51,15 @@ private:
     uint32_t savedEyeColor = 0;
     RobotTimeStamp_t lastFaceCheckTime_ms = 0;
     float lastAutoFaceGreet_s = -10000.0f;
+    bool audioPrefsLoaded = false;
+    bool audioStartupReapplied = false;
+    float audioInitTime_s = -1.0f;
+    uint32_t lastAppliedSfxPct = 999;
+    uint32_t lastAppliedProcPct = 999;
   };
 
   void RestoreEyeColorIfSaved();
+  void SyncCustomAudioVolumes(float currTime_s);
 
   DynamicVariables _dVars;
 };
