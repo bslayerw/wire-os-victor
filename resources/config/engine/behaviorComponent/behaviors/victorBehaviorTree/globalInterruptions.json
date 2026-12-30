@@ -19,6 +19,7 @@
     "ReactToObstacle",
     "SingletonPounceDispatcher",
     "VoiceFeatures",
+    "CustomTriggers",
     "ChangeEyeColor",
     "ReactToUnclaimedIntent",
     "HeldInPalmDispatcher",

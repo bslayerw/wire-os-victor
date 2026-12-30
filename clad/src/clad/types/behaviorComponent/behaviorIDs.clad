@@ -490,6 +490,7 @@ enum uint_16 BehaviorID {
 
   // victorBehaviorTree
   WireTest,
+  CustomTriggers,
 }
 
 }

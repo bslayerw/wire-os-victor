@@ -261,6 +261,7 @@ enum uint_8 BehaviorClass {
   TrackCube,
   TrackFace,
   WireTest,
+  CustomTriggers,
 
   // volume
   Volume,
